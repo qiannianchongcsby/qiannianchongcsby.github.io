@@ -2215,7 +2215,127 @@ table.cmp tr.sel td { outline: 2px solid #1f5fbf; outline-offset: -2px; }
 .qnc-wall-count { color:#555; font:calc(10px*var(--fz,1))/1.2 var(--font-mono); white-space:nowrap; padding:0 3px; }
 @media (max-width:700px) { .qnc-wall-settings { gap:4px; } .qnc-color-swatch { width:22px; height:22px; min-width:22px; } .qnc-wall-panel { min-height:285px; } }
 </style></head><body><div id="loading" style="position:fixed;inset:0;display:grid;place-items:center;background:#121316;color:#9a9a9a;font:15px/1.6 sans-serif">正在载入……</div><noscript>请启用JavaScript以运行游戏。</noscript><script>window.Y2K_LANGS=['zh'];
+window.QNC3TrialStats = (function createTrialStats(config) {
+  const key = 'qnc3_trial_visitor_v1';
+  const live = location.origin === 'https://qiannianchongcsby.github.io';
+  let visitor, page, timer, request, lastAttempt = 0;
+  let numbers, panel, started = false, failed = false, active = false;
 
+  function browserId() {
+    try {
+      const id = localStorage.getItem(key);
+      if (/^[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i.test(id)) return id;
+      const fresh = crypto.randomUUID();
+      localStorage.setItem(key, fresh);
+      return fresh;
+    } catch {
+      return crypto.randomUUID();
+    }
+  }
+
+  function paint() {
+    if (!panel) return;
+    for (const field of ['visits', 'online']) {
+      panel[field].textContent = numbers ? numbers[field].toLocaleString('zh-CN') : '—';
+    }
+    panel.state.textContent = !live ? '本地预览不计入统计' : failed ? '统计暂不可用，稍后自动重试' : '';
+  }
+
+  function mount() {
+    const node = (tag, cls, label = '') => {
+      const el = document.createElement(tag);
+      el.className = cls;
+      el.textContent = label;
+      return el;
+    };
+    const wrap = node('div', 'site-stats');
+    wrap.title = '累计访问按浏览器去重，在线人数统计最近 90 秒内保持连接的浏览器。';
+    panel = { state: node('span', 'stats-state') };
+    for (const [field, label] of [['visits', '累计访问人数'], ['online', '当前在线人数']]) {
+      const item = node('span', 'stat-item', label);
+      panel[field] = node('strong', '');
+      item.append(panel[field]);
+      wrap.append(item);
+    }
+    wrap.append(panel.state);
+    paint();
+    if (page && Date.now() - lastAttempt > 5000) refresh();
+    return wrap;
+  }
+
+  function post(event, signal) {
+    return fetch(config.url, {
+      method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
+      headers: { apikey: config.key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_event: event, p_visitor: visitor, p_page: page }),
+      keepalive: event === 'leave', signal
+    });
+  }
+
+  async function refresh() {
+    if (!page || request) return;
+    const current = request = new AbortController();
+    const timeout = setTimeout(() => current.abort(), 10000);
+    lastAttempt = Date.now();
+    try {
+      const response = await post('heartbeat', current.signal);
+      if (!response.ok) throw Error();
+      const result = await response.json();
+      if (request !== current) return;
+      if (![result.visits, result.online].every(n => Number.isSafeInteger(n) && n >= 0)) throw Error();
+      numbers = result;
+      failed = false;
+    } catch {
+      if (request !== current) return;
+      numbers = null;
+      failed = true;
+    } finally {
+      clearTimeout(timeout);
+      if (request === current) {
+        request = null;
+        paint();
+      }
+    }
+  }
+
+  function enter() {
+    active = true;
+    if (!visitor || page) return;
+    page = crypto.randomUUID();
+    refresh();
+    timer = setInterval(refresh, 30000);
+  }
+
+  function leave() {
+    active = false;
+    clearInterval(timer);
+    request?.abort();
+    request = null;
+    if (page) post('leave').catch(() => {});
+    page = null;
+  }
+
+  async function start() {
+    if (started || !live) return;
+    started = active = true;
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', enter);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && Date.now() - lastAttempt > 5000) refresh();
+    });
+    try {
+      // 同一浏览器首次同时打开多个标签页时，依次读取或创建访客编号。
+      visitor = navigator.locks ? await navigator.locks.request(key, browserId) : browserId();
+    } catch {
+      if (!crypto.randomUUID) { failed = true; paint(); return; }
+      visitor = browserId();
+    }
+    if (active) enter();
+  }
+  return { mount, start };
+})({"url":"https://bxxaqioxrayhymydyqvy.supabase.co/rest/v1/rpc/qnc3_trial_stats","key":"sb_publishable_eDBadccjpzw7A_k6ZckNMw_VlRxKki6"});
+window.QNC3TrialStats.start();
 
 
 window.Y2K2_AUDIO = {};
@@ -5584,7 +5704,7 @@ const Y2K = (() => {
     const langs = h('div', { class: 'langs', role: 'group', 'aria-label': 'Language' });
     langs.hidden = READY.length < 2;
     Object.entries(LANGS).filter(([code]) => READY.includes(code)).forEach(([code, label]) => langs.append(h('button', { class: 'lbtn' + (code === LANG ? ' on' : ''), lang: code, 'aria-pressed': code === LANG ? 'true' : 'false', text: label, onclick: () => { if (code === LANG) return; const m = meta(); m.lang = code; setMeta(m); location.reload(); } })));
-    tl.append(h('div', { class: 'title-topbar' }, h('div', { class: 'title-actions' }, songButton), langs), h('div', { class: 'title-content' }, clk, h('h1', { html: _t('千年<span>虫</span> 3') }), h('div', { class: 'sub', text: _t('春山不语 · 试玩版') }), menu, panel,
+    tl.append(h('div', { class: 'title-topbar' }, h('div', { class: 'title-actions' }, songButton), langs), h('div', { class: 'title-content' }, clk, h('h1', { html: _t('千年<span>虫</span> 3') }), h('div', { class: 'sub', text: _t('春山不语 · 试玩版') }), menu, panel, window.QNC3TrialStats?.mount(),
       h('div', { class: 'foot' }, h('div', { class: 'community', text: _t('QQ群') + '：1130040971' }), h('div', { text: _t('本作纯属虚构 · 建议用电脑上的 Chrome / Edge 打开 · 进度自动保存在本浏览器') }))));
     if (extra) tl.append(extra);
   }
